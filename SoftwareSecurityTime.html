@@ -6,10 +6,10 @@
 <title>Timed Dark Pulses</title>
 <style>
   :root{
-    /* можно подкрутить эти параметры */
-    --dark: rgba(0,0,0,.96); /* конечная темнота */
-    --fadeInMs: 200ms;       /* длительность затемнения (вход) */
-    --fadeOutMs: 220ms;      /* длительность высветления (выход) */
+    /* При желании подкрутить поведение */
+    --dark: rgba(0,0,0,.96);  /* конечная темнота */
+    --fadeInMs: 280ms;        /* плавный вход в темноту */
+    --fadeOutMs: 240ms;       /* выход из темноты */
   }
   *{box-sizing:border-box}
   html,body{height:100%;margin:0}
@@ -17,7 +17,7 @@
     font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
     background:#0b1020; color:#e7ecf3;
     display:grid; place-items:center; padding:28px;
-    -webkit-tap-highlight-color: transparent; /* убрать синий блик на мобилках */
+    -webkit-tap-highlight-color: transparent;
   }
   .card{
     width:min(460px,92vw);
@@ -37,7 +37,16 @@
   }
   .btn:active{ transform: translateY(1px) }
 
-  /* Тёмный оверлей без текста */
+  /* Галочка */
+  .check{display:grid;place-items:center;height:42px;margin-top:16px}
+  .tick{
+    width:30px;height:30px;opacity:0;transform:scale(.6) rotate(-8deg);
+    transition:opacity .24s ease, transform .24s ease;
+    filter: drop-shadow(0 0 10px rgba(120,255,180,.45));
+  }
+  .tick.show{opacity:1;transform:scale(1) rotate(0)}
+
+  /* Тёмный оверлей */
   .overlay{
     position:fixed; inset:0; display:none; z-index:9999;
     align-items:center; justify-content:center;
@@ -45,7 +54,9 @@
     backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
     will-change: background;
   }
-  /* Плавные ключи */
+  .overlay.visible{ display:flex; }
+
+  /* Ключевые кадры */
   @keyframes fadeToDark {
     from { background: rgba(0,0,0,0); }
     to   { background: var(--dark); }
@@ -54,15 +65,21 @@
     from { background: var(--dark); }
     to   { background: rgba(0,0,0,0); }
   }
-  .overlay.fade-in  { display:flex; animation: fadeToDark var(--fadeInMs) cubic-bezier(.22,.61,.36,1) forwards; }
-  .overlay.hold     { display:flex; background: var(--dark); }
-  .overlay.fade-out { display:flex; animation: darkToClear var(--fadeOutMs) cubic-bezier(.4,0,.2,1) forwards; }
+  .overlay.fade-in  { animation: fadeToDark var(--fadeInMs) cubic-bezier(.22,.61,.36,1) forwards; }
+  .overlay.hold     { background: var(--dark); }
+  .overlay.fade-out { animation: darkToClear var(--fadeOutMs) cubic-bezier(.4,0,.2,1) forwards; }
 </style>
 </head>
 <body>
   <div class="card">
     <h1>Private Mode</h1>
     <button class="btn" id="ctaBtn">GET INSIGHTS</button>
+    <div class="check">
+      <svg class="tick" id="tick" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M20 7L10 17l-6-6" stroke="#9affc9" stroke-width="3"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
   </div>
 
   <!-- Оверлей -->
@@ -71,79 +88,68 @@
 <script>
   const overlay = document.getElementById('overlay');
   const btn = document.getElementById('ctaBtn');
+  const tick = document.getElementById('tick');
 
-  /* Настройки пульсации */
-  const START_DELAY_MS = 350;   // пауза перед первым затемнением после клика
-  const DARK_HOLD_MS   = 600;   // сколько экран остаётся ТЕМНЫМ (0.5–0.7 c)
-  const OFF_GAP_MS     = 180;   // пауза между пульсами (после высветления)
-  const PULSES         = 4;     // сколько раз повторять
+  /* Настройки пульсов */
+  const START_DELAY_MS = 350;   // пауза перед первым затемнением
+  const DARK_HOLD_MS   = 600;   // как долго держать темноту (0.5–0.7 c)
+  const OFF_GAP_MS     = 180;   // пауза между пульсами после просвета
+  const PULSES         = 4;     // сколько раз повторить
 
   let timers = [];
 
   btn.addEventListener('click', () => {
+    tick.classList.add('show');   // показываем галочку
     resetSequence();
     runSequence(PULSES);
   });
 
   function runSequence(times){
-    // стартуем через небольшую задержку
     timers.push(setTimeout(async () => {
       for (let i = 0; i < times; i++){
         await pulseOnce();
-        if (i < times - 1) {
-          await wait(OFF_GAP_MS);
-        }
+        if (i < times - 1) await wait(OFF_GAP_MS);
       }
-      // в конце гарантированно чистим классы
       clearOverlay();
     }, START_DELAY_MS));
   }
 
   function pulseOnce(){
     return new Promise(resolve => {
-      // перезапуск входной анимации (на случай повторного запуска)
-      overlay.classList.remove('fade-in','fade-out','hold');
-      void overlay.offsetWidth; // reflow, чтобы анимация стартовала заново
-
-      // fade in
+      // Сброс классов и гарантированный перезапуск анимации
+      overlay.className = 'overlay visible';         // только базовый + visible
+      void overlay.offsetWidth;                      // reflow
       overlay.classList.add('fade-in');
-      const onInEnd = (e) => {
-        if (e.animationName !== 'fadeToDark') return;
-        overlay.removeEventListener('animationend', onInEnd);
 
-        // hold (тёмный экран)
+      overlay.addEventListener('animationend', function onIn(e){
+        if (e.animationName !== 'fadeToDark') return;
+        overlay.removeEventListener('animationend', onIn);
+
         overlay.classList.remove('fade-in');
         overlay.classList.add('hold');
 
         timers.push(setTimeout(() => {
-          // fade out
           overlay.classList.remove('hold');
           overlay.classList.add('fade-out');
-          const onOutEnd = (ee) => {
-            if (ee.animationName !== 'darkToClear') return;
-            overlay.removeEventListener('animationend', onOutEnd);
-            overlay.classList.remove('fade-out');
-            overlay.style.display = 'none'; // полностью скрыть
+
+          overlay.addEventListener('animationend', function onOut(ev){
+            if (ev.animationName !== 'darkToClear') return;
+            overlay.removeEventListener('animationend', onOut);
+            overlay.classList.remove('fade-out','visible');
             resolve();
-          };
-          overlay.addEventListener('animationend', onOutEnd, { once:true });
+          }, { once:true });
         }, DARK_HOLD_MS));
-      };
-      overlay.addEventListener('animationend', onInEnd, { once:true });
+      }, { once:true });
     });
   }
 
-  function wait(ms){
-    return new Promise(r => timers.push(setTimeout(r, ms)));
-  }
+  function wait(ms){ return new Promise(r => timers.push(setTimeout(r, ms))); }
 
   function clearOverlay(){
-    overlay.classList.remove('fade-in','fade-out','hold');
-    overlay.style.display = 'none';
+    overlay.className = 'overlay'; // убрать visible/анимационные классы
   }
 
   function resetSequence(){
-    // остановить всё и очистить
     timers.forEach(t => clearTimeout(t));
     timers = [];
     clearOverlay();
